@@ -3,7 +3,7 @@ import json
 import pytest
 
 from harnessbench.cli import main
-from harnessbench.harness import CONFIGS, extract_code, run_all, solve
+from harnessbench.harness import CONFIGS, extract_code, fenced_code, run_all, solve
 from harnessbench.report import mcnemar, summarize, table, wilson
 from harnessbench.sandbox import run_tests
 from harnessbench.tasks import Task, load_tasks, save_tasks
@@ -125,3 +125,16 @@ def test_http_client_reads_usage(monkeypatch):
 def test_every_harness_solves_with_a_correct_model(name):
     r = solve(fake(first=GOOD), ADD, CONFIGS[name], 0)
     assert r["correct"] and not r["error"]
+
+
+def test_fenced_code_is_empty_without_a_block():
+    assert fenced_code("The code is already correct.") == ""
+    assert fenced_code("ok\n```python\nx = 1\n```") == "x = 1"
+
+
+def test_review_reply_without_code_keeps_the_first_answer():
+    from harnessbench.tasks import Task
+    task = Task(id="t1", prompt="Write add(a, b).", tests=["assert add(1, 2) == 3"], setup="")
+    replies = iter(["```python\ndef add(a, b):\n    return a + b\n```", "The code is already correct."])
+    rec = solve(lambda m, t, s: (next(replies), 1, 1), task, CONFIGS["review"], 0)
+    assert rec["correct"] and rec["unfenced_followups"] == 1
