@@ -72,13 +72,19 @@ def extract_code(text: str) -> str:
     return max(blocks, key=len).strip() if blocks else (text or "").strip()
 
 
+def fenced_code(text: str) -> str:
+    """The longest fenced block, or "" when the reply has none (e.g. "The code is already correct.")."""
+    blocks = FENCE.findall(text or "")
+    return max(blocks, key=len).strip() if blocks else ""
+
+
 def task_prompt(task: Task) -> str:
     return f"{task.prompt}\n\nYour code must pass this test:\n{task.tests[0]}"
 
 
 def solve(chat: Chat, task: Task, cfg: Config, run: int, temperature: float = 0.7) -> dict:
     """One attempt at one task under one harness. Returns an EvalGate-style record."""
-    used = {"prompt": 0, "completion": 0, "calls": 0}
+    used = {"prompt": 0, "completion": 0, "calls": 0, "unfenced": 0}
 
     def ask(messages: list[dict]) -> str:
         text, p, c = chat(messages, temperature, run * 100 + used["calls"])
@@ -107,7 +113,9 @@ def solve(chat: Chat, task: Task, cfg: Config, run: int, temperature: float = 0.
                              "code if it is already right)."})
             reply = ask(messages)
             messages.append({"role": "assistant", "content": reply})
-            code = extract_code(reply) or code
+            new = fenced_code(reply)
+            used["unfenced"] += not new
+            code = new or code  # a reply without a code block keeps the previous code
         submissions = 1
         visible_ok, visible_err = run_tests(code, task.tests[:1], task.setup)
         while not visible_ok and submissions < cfg.attempts:
@@ -115,7 +123,9 @@ def solve(chat: Chat, task: Task, cfg: Config, run: int, temperature: float = 0.
                              "Fix the code and reply with the complete corrected code block."})
             reply = ask(messages)
             messages.append({"role": "assistant", "content": reply})
-            code = extract_code(reply) or code
+            new = fenced_code(reply)
+            used["unfenced"] += not new
+            code = new or code
             submissions += 1
             visible_ok, visible_err = run_tests(code, task.tests[:1], task.setup)
         hidden_ok, _ = run_tests(code, task.tests, task.setup)  # scored on every test, as MBPP pass@1 is
@@ -125,7 +135,8 @@ def solve(chat: Chat, task: Task, cfg: Config, run: int, temperature: float = 0.
         submissions = 0
     return {"system": cfg.name, "run": run, "question_id": task.id, "category": "all", "correct": bool(hidden_ok),
             "visible_ok": bool(visible_ok), "submissions": submissions, "calls": used["calls"],
-            "prompt_tokens": used["prompt"], "completion_tokens": used["completion"], "error": error}
+            "prompt_tokens": used["prompt"], "completion_tokens": used["completion"],
+            "unfenced_followups": used["unfenced"], "error": error}
 
 
 def run_all(chat: Chat, tasks: list[Task], configs: list[Config], runs: int, workers: int = 16,
