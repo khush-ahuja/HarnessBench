@@ -6,7 +6,25 @@ The harness is everything around the model in an agent: the prompts, the tools, 
 
 ## Results
 
-Being run: Qwen2.5-Coder at 1.5B and 7B on one T4, all 257 MBPP sanitized test tasks, 7 harnesses, 3 runs each. The numbers, including any part that costs tokens and solves nothing extra, will be published here.
+Qwen2.5-Coder-1.5B-Instruct on one T4, all 257 MBPP sanitized test tasks, 3 runs each (771 attempts per harness). `vs base` is the paired change on the same task and run, with an exact McNemar p-value.
+
+| Harness | Solved: all tests pass (95% CI) | vs base | Model calls per task | Tokens per task | Tokens per solved task |
+|---|---|---|---|---|---|
+| base | 63.7% [60.2–67.0] | – | 1.0 | 146 | 229 |
+| plan | 47.2% [43.7–50.7] | -16.5 pts (p<1e-6) | 2.0 | 812 | 1,720 |
+| review | 60.7% [57.2–64.1] | -3.0 pts (p=6.6e-05) | 2.0 | 459 | 757 |
+| run3 | 65.8% [62.3–69.0] | +2.1 pts (p=3.1e-05) | 1.62 | 461 | 701 |
+| run3+plan | 54.7% [51.2–58.2] | -8.9 pts (p=2e-06) | 2.86 | 1,661 | 3,034 |
+| run3+review | 64.6% [61.2–67.9] | +0.9 pts (p=0.337) | 2.66 | 988 | 1,529 |
+| all | 54.6% [51.1–58.1] | -9.1 pts (p=2e-06) | 3.84 | 2,533 | 4,639 |
+
+- **Only run-and-retry pays for itself.** It is the one part that solves more tasks (+2.1 points), at 3.1× the tokens per solved task.
+- **Planning first hurts this model.** It solves 16.5 points fewer tasks and costs 7.5× the tokens per solved task.
+- **Self-review without running anything does not help.** Alone it loses 3.0 points; on top of run-and-retry it adds nothing measurable.
+- **Stacking everything is the worst value.** `all` solves 9.1 points fewer than `base` at 20× the tokens per solved task.
+- **A harness bug can look like a finding.** A first run scored `review` at 22.4%: when a review reply had no code block, the harness graded the prose as code. Fixed in [a6cad23](https://github.com/khush-ahuja/HarnessBench/commit/a6cad23) with a test; the table above is after the fix. The record now counts such replies (`unfenced_followups`).
+
+The 7B model has not been run yet. Table: [`results/coder-1.5b.md`](results/coder-1.5b.md).
 
 ## Harnesses
 
@@ -45,7 +63,7 @@ Any OpenAI-compatible endpoint works. For a hosted one, put the key in an enviro
 
 ## Tests
 
-16 CPU tests with a scripted model: the sandbox passes, fails, times out and hides the environment; run-and-retry recovers from a failed example and its extra calls and tokens are counted; code that passes the shown test but fails the rest gets no credit; plan and review add exactly one call each; failed requests are recorded; the report's intervals, paired test and tokens per solved task are right; the HTTP client reads token usage and retries on 503.
+18 CPU tests with a scripted model: the sandbox passes, fails, times out and hides the environment; run-and-retry recovers from a failed example and its extra calls and tokens are counted; code that passes the shown test but fails the rest gets no credit; plan and review add exactly one call each; a review reply with no code block keeps the previous code; failed requests are recorded; the report's intervals, paired test and tokens per solved task are right; the HTTP client reads token usage and retries on 503.
 
 ```bash
 pip install -e ".[dev]" && pytest
